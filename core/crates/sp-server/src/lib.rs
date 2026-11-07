@@ -84,6 +84,7 @@ pub struct Config {
     #[serde(default)]
     pub chat: Option<PathBuf>,
     /// bothy-hub: link its Manage content page (/manage) from the navigation
+    #[serde(default)]
     pub manage: bool,
     /// App only: its installed.json. The books on the phone are offered to browsers at /books (reading.rs),
     /// and everything installed to other phones running the app (offer.rs).
@@ -641,4 +642,17 @@ pub fn describe(app: &App) -> String {
         app.lib.chunk_count(),
         app.embedder.is_some() && app.lib.has_dense()
     )
+}
+
+#[cfg(test)]
+mod config_tests {
+    /// The app (sp-ffi) sends only the fields it knows: every field must be optional, or a new one
+    /// breaks the app's core ("missing field `manage`").
+    #[test]
+    fn config_fields_are_optional() {
+        let c: super::Config = serde_json::from_str("{}").unwrap();
+        assert!(!c.manage && c.llm.is_none());
+        let c: super::Config = serde_json::from_str(r#"{"packs":[],"model":null,"llm":null,"chat":"/x"}"#).unwrap();
+        assert!(c.chat.is_some());
+    }
 }
