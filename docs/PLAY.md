@@ -1,6 +1,6 @@
 # Google Play
 
-The app is **Bothy**, application ID **`com.pocketbothy.app`** (permanent once uploaded). The developer account is a personal one, created after November 2023. That means a **closed test with at least 12 testers, opted in for 14 days in a row**, is required before production access can be requested.
+The app is **Bothy**, application ID **`com.pocketbothy.app`** (permanent once uploaded). The developer account is **Pen Paper Technology Ltd**, an organisation account, so production doesn't need the 14-day closed test that new personal accounts must run (12 testers opted in for 14 days in a row).
 
 ## Signing
 
@@ -137,9 +137,11 @@ Real captures from a phone also work. Each one's long side must be at most twice
 - **Encryption in transit:** downloads use HTTPS. With no data collected, Play doesn't ask.
 - **Account deletion:** not applicable, because the app has no accounts.
 
-**Foreground service declaration** (the manifest has `FOREGROUND_SERVICE_DATA_SYNC` and `FOREGROUND_SERVICE_CONNECTED_DEVICE`). For each type, Play asks what the user sees and wants a short video, which can be an unlisted YouTube link.
-- **Data sync:** downloads of collections, maps and books continue with a progress notification while the app is in the background.
-- **Connected device:** "Share nearby" keeps the local Wi-Fi hotspot and web server running, so nearby phones stay connected while the screen is off.
+**Foreground service declaration** (the manifest has `FOREGROUND_SERVICE_DATA_SYNC` and `FOREGROUND_SERVICE_CONNECTED_DEVICE`). Answered 2026-11-08; both use the same unlisted video, https://youtu.be/StW5sXZWvNw (two phones side by side: the host starts Share nearby and goes to its home screen while the nearby phone keeps downloading from it; made from two screen recordings with ffmpeg, the host's app icons blurred).
+- **Connected device:** "Continuous data transfer to an external device". Share nearby keeps the local Wi-Fi network and web server running, so nearby phones stay connected and keep downloading while the screen is off or the user is in another app.
+- **Data sync:** Network processing › "Other" (there's no "downloading" option; "Backing up, restoring" doesn't fit). Description: downloads of the content packs the user chose (articles, maps, books) continue with a progress notification while the app is in the background; they run only while a download the user started is in progress.
+
+**Advertising ID:** No (checked: the AAB's merged manifest has no `com.google.android.gms.permission.AD_ID`).
 
 **Permissions to explain if asked:**
 - Location is used only to start the local Wi-Fi network (an Android requirement before 13) and to share your place in chat when you ask. It's never used in the background, so no background-location declaration is needed.

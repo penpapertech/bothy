@@ -8,7 +8,7 @@ It is free and always will be: no accounts, no ads, no tracking.
 
 ## What it does
 
-- **Search that understands questions.** Keyword search (BM25) and semantic search (a small embedding model running on the phone) work together. "water tastes like metal from the tap" finds the articles on rusty water. Results open at the paragraph that answers.
+- **Search that understands questions.** Keyword search and meaning search (a small model on the phone that matches what you mean, not just the words you type) work together. "water tastes like metal from the tap" finds the articles on rusty water. Results open at the paragraph that answers.
 - **First aid cards.** 15 step-by-step cards (CPR, choking, bleeding, burns, stroke, poisoning, …) built into the app, shown above search results when a query sounds like an emergency.
 - **Wikipedia Essentials.** About 131,000 articles chosen from all 7.2 million English Wikipedia articles for usefulness in a crisis (medicine, water, food, shelter, energy, repair, plants and animals, navigation, …). A large language model scored 532,000 articles, and a classifier trained on its scores rated the rest. The selection answers 98.7% of 931 test questions.
 - **Practical collections.** wikiHow guides (11,000), iFixit repair guides (56,000), Stack Exchange Q&A from 15 practical sites (227,000), Appropedia (13,900) and survival manuals (US Army FM 21-76, FEMA, WHO-ICRC Basic Emergency Care, UK Be Ready). The text of everything is about 1.2 GB; images are optional.
@@ -61,7 +61,7 @@ target/release/sp-server --library library/ --model library/models/Qwen3-Embeddi
 ### Android app
 
 - **Build it:** the app is Flutter with the Rust core built for `arm64-v8a` (see `.github/workflows/android.yml`).
-- **Install it:** download the APK from a hub's home page ("Get the app"). A phone that has it can also share it.
+- **Install it:** from [Google Play](https://play.google.com/store/apps/details?id=com.pocketbothy.app) (listed as Pocket Bothy), or download the APK from a hub's home page ("Get the app"). A phone that has it can also share it.
 - **Get content:** in the app, open **Content** and point it at a hub or at a nearby sharing phone, then choose what to download.
 - **Phone needed:** Android 8 or newer, with a 2022-or-newer CPU (Snapdragon 8 Gen 1 class) for the on-device models.
 

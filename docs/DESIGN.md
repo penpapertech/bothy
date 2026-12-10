@@ -363,7 +363,7 @@ Phones update by re-copying the whole pack (~5–10 min over USB 3); no delta up
 - **Name and domain (2026-11-05):** the app is **Bothy**; the store name is "Pocket Bothy: Offline Knowledge & First Aid".
   - **Why the name:** a bothy is a free shelter in the hills that's never locked. The app covers repair, cooking, books, maps and chat as well as survival, so the name shouldn't be about survival alone.
   - **Domain:** `pocketbothy.com`, on its own Cloudflare account. The website explains the app and offers the Android APK (besides the Play Store) and the hub server for people who run a hub.
-  - **Downloads:** `data.pocketbothy.com`, the custom domain of R2 bucket `bothy-data`, connected and serving.
+  - **Downloads:** `data.pocketbothy.com`: a Cloudflare Worker that redirects to Hugging Face (since 2026-12-09; R2 bucket `bothy-data` before), see below.
     - **Layout (2026-11-05):** `/v1` is a static copy of a hub's download API: `/v1/api/catalog` (the catalog JSON, DATA-FORMATS §4) and `/v1/download/<path>`. So the app and `bothy-hub` can treat `https://data.pocketbothy.com/v1` exactly like a hub.
     - **Publishing:** `sp-server --library … --maps … --games … --llm … --export-catalog DIR` writes `DIR/api/catalog` plus `DIR/download/…` as symlinks to the real files. Upload DIR as it is, with the files first and `api/catalog` last (content-type application/json). Store `.html` files as `application/octet-stream`: Cloudflare's Email Obfuscation rewrites `text/html` that contains an address (it broke a puzzle game's hash). Uploaded 2026-11-05. WikiMed stays out (its old pack has zh/ja vectors; Essentials covers medicine). The current export (2026-11-06) is in `~/sp-scratch/publish/v1`: 113,977 files, 185 GB (494 map regions, the book shelf); made with `--maps ~/sp-scratch/maps/regions --books /mnt/data_drive/survivalpedia/shelf`.
 - **Hub for everyone (2026-11-05):** `bothy-hub` (`core/crates/sp-server/src/bin/bothy-hub.rs`) is the hub for people who aren't developers.
@@ -392,11 +392,12 @@ Phones update by re-copying the whole pack (~5–10 min over USB 3); no delta up
     - The setup guide for Windows, Mac, Linux, Raspberry Pi and NAS is `site/hub.html` (www.pocketbothy.com/hub).
     - Native downloads for Windows and Mac can come later.
   - **Code names:** the code keeps the project's working title, `survivalpedia`: wire formats (`survivalpedia-pack`, `survivalpedia-catalog`, the `survivalpedia` key in map metadata), the `sp-*` crates, method channels and the Kotlin package/namespace `org.survivalpedia.survivalpedia`. Changing them would break files and builds for no visible gain. The Android application ID is `com.pocketbothy.app` (2026-11-06, before the first Play Store upload; it can never change after that). Test installs under the earlier ID `org.survivalpedia.app` are a separate app and need uninstalling.
-- **Primary host: Cloudflare R2** behind a custom domain (domain DNS on Cloudflare).
-  - no egress fees, no rate limit on a custom domain
-  - files over 512 MB are not edge-cached on the free plan; that's fine
-  - add one rate-limit rule to cap request abuse
-- **Mirrors:** BitTorrent with an R2 web seed (BEP 19), Internet Archive (long-term, free), Hugging Face Datasets (embeddings/chunks for ML users).
+- **Primary host: Hugging Face Datasets, behind `data.pocketbothy.com`** (2026-12-09; R2 until then). Free, which suits the low traffic (R2 cost ~$2.50/month for 173 GiB). A Cloudflare Worker (`infra/data-redirect.js`, deployed by `scripts/worker-deploy.sh`) owns the domain and answers every GET with a 302 to `huggingface.co/datasets/penpapertech/<repo>/resolve/main/<path>`, which 302s again to HF's CDN. URLs don't change, so apps and hubs need no update, and the host can change again behind the domain.
+  - Repos: `bothy-data` (packs, maps, models, games, `v1/api/*`, `app/*.apk`; same paths as the domain), `bothy-books-epub` and `bothy-books-covers`. HF recommends at most ~10k files per folder and ~100k per repo, so the book shelf (54k EPUBs, 54k covers) is in its own repos, in folders of 1000 by id (`books/epub/12345.epub` → `books/epub/12/12345.epub`); the Worker rewrites the path.
+  - Publish with `scripts/hf-publish.sh SRC` (the bucket layout: `SRC/v1/...`, `SRC/app/...`): stages hard links, shards the books, `hf upload-large-folder` (resumable), catalog last. With 8 workers the Xet client timed out and then hung; 2 workers and `HF_XET_FIXED_UPLOAD_CONCURRENCY=4` ran at ~27 MB/s.
+  - Range requests work through both redirects; tested with Dart `HttpClient`, Java `HttpURLConnection` and `ureq` 3 (206, correct bytes). Workers free tier: 100k requests/day.
+  - R2 bucket `bothy-data` was emptied and deleted on 2026-12-09, after the switch was confirmed. The spare copy is `~/sp-scratch/hf-mirror` (bucket layout; `hf-publish.sh` can re-upload it).
+- **Mirrors:** BitTorrent with an HTTP web seed (BEP 19), Internet Archive (long-term, free), Hugging Face Datasets (embeddings/chunks for ML users).
 - **`releases.json`:** lists versions, mirrors and BLAKE3/sha256 checksums.
 
 ## 15. Budget
@@ -404,7 +405,7 @@ Phones update by re-copying the whole pack (~5–10 min over USB 3); no delta up
 | Item | Cost |
 |---|---|
 | Google Play developer account (developer verification + Play Store) | $25 once. New personal accounts need a 12-tester, 14-day closed test before going public. |
-| Cloudflare R2 (current + previous release, ~0.5–1 TB) | ~$8–15/month; requests stay within the free tier |
+| Hosting (Hugging Face Datasets + a Cloudflare Worker redirect, since 2026-12-09) | $0 |
 | Domain | already owned |
 | Apple developer account | $99/year, deferred; iPhones use the hub |
 

@@ -172,16 +172,16 @@ fn component(id: &str, title: &str, group: &str, files: Vec<Value>, extra: Value
     c
 }
 
-/// "Semantic search · full" / "· compact", from an index name `[{source}.]{tier}.d{dims}`.
+/// "Meaning search · full" / "· compact", from an index name `[{source}.]{tier}.d{dims}`.
 fn vec_title(name: &str) -> String {
     let parts: Vec<&str> = name.rsplitn(3, '.').collect();
     match parts[..] {
         [d, tier, ..] => {
             let len = if d == "d128" { "compact (smaller, a little less accurate)" } else { "full" };
             let part = if matches!(tier, "rest" | "tail") { " · remaining articles" } else { "" };
-            format!("Semantic search · {len}{part}")
+            format!("Meaning search · {len}{part}")
         }
-        _ => format!("Semantic index · {name}"),
+        _ => format!("Meaning search · {name}"),
     }
 }
 
@@ -261,7 +261,7 @@ impl Catalog {
         }
         if let Some(m) = model.filter(|_| lib.has_dense()) {
             let files = vec![file("models", &m.file_name().unwrap_or_default().to_string_lossy(), m, None)?];
-            comps.push(component("model", "Semantic search model (needed by every semantic index)", "models", files, json!({})));
+            comps.push(component("model", "Meaning search model (needed for search by meaning)", "models", files, json!({})));
         }
 
         if let Some(mdir) = maps.filter(|d| d.is_dir()) {

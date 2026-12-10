@@ -442,7 +442,7 @@ class _ContentPageState extends State<ContentPage> {
     setState(() {
       if (on) {
         want.add(c.id);
-        want.addAll(c.requires); // a semantic index needs its collection and the model
+        want.addAll(c.requires); // a meaning-search index needs its collection and the model
       } else {
         // drop it and whatever depends on it (images and indexes of a collection)
         final drop = {c.id};
@@ -477,6 +477,9 @@ class _ContentPageState extends State<ContentPage> {
         formatBytes(c.size),
         if (widget.store.installed.containsKey(c.id)) 'on this phone' else if (dl.queue.any((q) => q.id == c.id)) 'downloading',
       ].join(' · ');
+
+  /// Catalogs published before the rename call it "Semantic search".
+  static String _meaningTitle(String title) => title.replaceFirst(RegExp(r'^Semantic (search|index)'), 'Meaning search');
 
   Widget _check(Component c, {String? title, String? subtitle, bool enabled = true}) => CheckboxListTile(
         value: want.contains(c.id),
@@ -522,7 +525,13 @@ class _ContentPageState extends State<ContentPage> {
           if (on && (images != null || vecs.isNotEmpty)) ...[
             const Divider(indent: 16, endIndent: 16),
             if (images != null) _check(images, title: 'Images'),
-            for (final v in vecs) _check(v, subtitle: '${_sub(v)} · finds articles by meaning, not just words'),
+            for (final v in vecs)
+              _check(v,
+                  title: _meaningTitle(v.title),
+                  subtitle: v == vecs.first
+                      ? '${_sub(v)}\nFinds articles by what you mean, not only the exact words you type: '
+                          '"can\'t stop shivering" finds hypothermia.'
+                      : '${_sub(v)} · finds articles by meaning, not just words'),
           ],
         ]),
       ),
@@ -660,8 +669,8 @@ class _ContentPageState extends State<ContentPage> {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                     child: Card(
                       child: _check(model,
-                          title: 'Semantic search model',
-                          subtitle: '${_sub(model)} · shared by every semantic index; added with the first one'),
+                          title: 'Meaning search model',
+                          subtitle: '${_sub(model)} · what lets search understand meaning; shared by every library, added with the first one'),
                     ),
                   ),
                 if (llm != null) ...[

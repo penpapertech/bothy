@@ -176,7 +176,10 @@ fn pending(dir: &Path) -> Option<BTreeSet<String>> {
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        // A stall, not a total: ureq's timeout_recv_body caps the whole body, so a multi-GB file
+        // on a slow line timed out every 60 s and ran out of retries.
+        .timeout_per_read(Some(Duration::from_secs(60)))
         .user_agent(concat!("bothy-hub/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
@@ -443,9 +446,16 @@ fn download(agent: &ureq::Agent, from: &str, dir: &Path, f: &Value, prog: &mut P
     let part = dir.join(format!("{rel}.part"));
     std::fs::create_dir_all(dst.parent().unwrap())?;
     let url = format!("{}/download/{}", from.trim_end_matches('/'), encode_path(rel));
-    let mut tries = 0;
+    // Bad networks: keep retrying (resuming with Range) for as long as bytes keep arriving, and give up only
+    // after GIVE_UP without a single byte. A stalled connection (no data for 60 s, see agent()) is dropped
+    // and reopened, which usually works better than waiting on it.
+    const GIVE_UP: Duration = Duration::from_secs(60 * 60);
+    let part_len = || std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let mut last_progress = std::time::Instant::now();
+    let mut tries = 0u32; // failures since the last progress
+    let mut damaged = 0u32;
     loop {
-        let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        let have = part_len();
         let res = (|| -> Result<()> {
             if have < want {
                 let mut req = agent.get(&url);
@@ -484,15 +494,34 @@ fn download(agent: &ureq::Agent, from: &str, dir: &Path, f: &Value, prog: &mut P
             std::fs::rename(&part, &dst)?;
             Ok(())
         })();
-        let cancelled = prog.job.as_ref().is_some_and(|j| j.cancel.load(Ordering::Relaxed));
-        match res {
+        let cancelled = || prog.job.as_ref().is_some_and(|j| j.cancel.load(Ordering::Relaxed));
+        let e = match res {
             Ok(()) => return Ok(()),
-            Err(e) if tries < 8 && !cancelled => {
-                tries += 1;
-                println!("\n  {rel}: {e:#}; retrying ({tries}/8)…");
-                std::thread::sleep(Duration::from_secs(2u64.pow(tries.min(5))));
-            }
-            Err(e) => return Err(e).with_context(|| format!("downloading {rel}")),
+            Err(e) => e,
+        };
+        if part_len() > have {
+            last_progress = std::time::Instant::now();
+            tries = 0;
+        }
+        if e.to_string().starts_with("damaged in transit") {
+            damaged += 1;
+        }
+        // 4xx (except timeout / too many requests) won't fix itself: a missing or forbidden file.
+        let permanent = matches!(e.downcast_ref::<ureq::Error>(), Some(ureq::Error::StatusCode(c)) if (400..500).contains(c) && *c != 408 && *c != 429);
+        if cancelled() || permanent || damaged >= 3 || last_progress.elapsed() >= GIVE_UP {
+            return Err(e).with_context(|| format!("downloading {rel}"));
+        }
+        tries += 1;
+        let wait = 2u64.pow(tries.min(6)).min(60);
+        let quiet = last_progress.elapsed().as_secs() / 60;
+        println!("\n  {rel}: {e:#}; retrying in {wait} s (no data for {quiet} min; gives up after {} min)…", GIVE_UP.as_secs() / 60);
+        #[cfg(test)]
+        let wait_unit = Duration::from_millis(1);
+        #[cfg(not(test))]
+        let wait_unit = Duration::from_secs(1);
+        let until = std::time::Instant::now() + wait_unit * wait as u32;
+        while std::time::Instant::now() < until && !cancelled() {
+            std::thread::sleep(Duration::from_millis(250));
         }
     }
 }
@@ -1268,6 +1297,71 @@ mod tests {
             {"id": "map:us-tx", "size": 3, "requires": ["map-assets"], "name": "Texas", "country": "us", "country_title": "United States of America"},
             {"id": "llm", "size": 1}, {"id": "game:chess", "size": 1}
         ]})
+    }
+
+    /// Serves a 1 MB file but closes every connection after 64 KB (or answers 404), honouring Range.
+    fn flaky_server(missing: bool) -> (String, Vec<u8>, Arc<AtomicU64>) {
+        let body: Vec<u8> = (0..1_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let hits = Arc::new(AtomicU64::new(0));
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let (b, h) = (body.clone(), hits.clone());
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                h.fetch_add(1, Ordering::Relaxed);
+                let mut req = Vec::new();
+                let mut byte = [0u8; 1];
+                while !req.ends_with(b"\r\n\r\n") && s.read(&mut byte).unwrap_or(0) == 1 {
+                    req.push(byte[0]);
+                }
+                if missing {
+                    let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                    continue;
+                }
+                let req = String::from_utf8_lossy(&req).to_lowercase();
+                let from: usize = req.split("range: bytes=").nth(1).and_then(|r| r.split('-').next()).and_then(|n| n.parse().ok()).unwrap_or(0);
+                let rest = &b[from..];
+                let head = if from > 0 {
+                    format!("HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\ncontent-range: bytes {from}-{}/{}\r\nconnection: close\r\n\r\n", rest.len(), b.len() - 1, b.len())
+                } else {
+                    format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", rest.len())
+                };
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(&rest[..rest.len().min(64 * 1024)]); // then drop the connection
+            }
+        });
+        (format!("http://{addr}"), body, hits)
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("bothy-hub-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn quiet_progress() -> Progress {
+        Progress { total: 0, done: 0, t0: Instant::now(), last: Instant::now(), job: None }
+    }
+
+    #[test]
+    fn download_survives_many_dropped_connections() {
+        let (url, body, hits) = flaky_server(false);
+        let dir = temp_dir("flaky");
+        let f = json!({"path": "maps/x.pmtiles", "size": body.len(), "blake3": blake3::hash(&body).to_hex().to_string()});
+        download(&agent(), &url, &dir, &f, &mut quiet_progress()).unwrap();
+        assert_eq!(std::fs::read(dir.join("maps/x.pmtiles")).unwrap(), body);
+        assert!(hits.load(Ordering::Relaxed) > 8, "needed {} connections", hits.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn download_gives_up_at_once_on_404() {
+        let (url, _, hits) = flaky_server(true);
+        let dir = temp_dir("404");
+        let f = json!({"path": "gone.bin", "size": 10, "blake3": ""});
+        assert!(download(&agent(), &url, &dir, &f, &mut quiet_progress()).is_err());
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
     }
 
     #[test]
